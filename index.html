@@ -104,8 +104,35 @@
 
     /* Hero */
     .hero { position: relative; min-height: 100vh; min-height: 100dvh; padding-top: 4rem; overflow: hidden; }
-    .hero-bg { position: absolute; inset: 0; }
-    .hero-inner { position: relative; display: grid; gap: 2.5rem; padding: 3rem 0; align-items: center; min-height: calc(100vh - 4rem); min-height: calc(100dvh - 4rem); }
+    .hero-bg { position: absolute; inset: 0; z-index: 0; background: var(--ink); }
+    .hero-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+    }
+    .hero-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0.55;
+    }
+    .video-wrap.cyan::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        linear-gradient(180deg, rgba(8,11,18,0.72) 0%, rgba(8,11,18,0.45) 45%, rgba(8,11,18,0.88) 100%),
+        linear-gradient(135deg, rgba(8,11,18,0.85) 0%, rgba(8,11,18,0.55) 50%, rgba(76,224,210,0.18) 100%);
+    }
+    .hero-inner { position: relative; z-index: 2; display: grid; gap: 2.5rem; padding: 3rem 0; align-items: center; min-height: calc(100vh - 4rem); min-height: calc(100dvh - 4rem); }
     .hero h1 { font-family: var(--display); font-size: clamp(2.25rem, 8vw, 4.5rem); font-weight: 700; line-height: 1.05; color: var(--white); margin: 1rem 0; }
     .hero p { font-size: 1.05rem; max-width: 32rem; line-height: 1.6; }
     .hero-chat-wrap { position: relative; height: 26rem; max-width: 28rem; margin-inline: auto; width: 100%; }
@@ -231,6 +258,8 @@
       [data-reveal] { opacity: 1; transform: none; transition: none; }
       .typing span { animation: none; }
       .float-pulse { animation: none; }
+      .hero-video { display: none; }
+      .hero-canvas { display: block; }
     }
   </style>
 </head>
@@ -250,7 +279,19 @@
 
   <main>
     <section class="hero" id="hero">
-      <div class="hero-bg img-wrap cyan"><img src="https://images.unsplash.com/photo-1550751827-4bd374c3f58b?w=1200&q=75&auto=format&fit=crop" alt=""></div>
+      <div class="hero-bg video-wrap cyan" aria-hidden="true">
+        <canvas class="hero-canvas" id="hero-canvas"></canvas>
+        <video
+          class="hero-video"
+          autoplay
+          muted
+          loop
+          playsinline
+          preload="auto"
+        >
+          <source src="assets/hero-bg.mp4" type="video/mp4">
+        </video>
+      </div>
       <div class="container hero-inner">
         <div data-reveal>
           <p class="eyebrow text-cyan">Web development · AI integration</p>
@@ -433,6 +474,86 @@
   (function () {
     'use strict';
     var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    /* Hero canvas — animated network (always runs; video layers on top when available) */
+    (function initHeroCanvas() {
+      var canvas = document.getElementById('hero-canvas');
+      if (!canvas) return;
+      var ctx = canvas.getContext('2d');
+      var particles = [];
+      var count = 48;
+      var w, h, animId;
+
+      function resize() {
+        w = canvas.width = canvas.offsetWidth * Math.min(window.devicePixelRatio || 1, 2);
+        h = canvas.height = canvas.offsetHeight * Math.min(window.devicePixelRatio || 1, 2);
+      }
+
+      function seed() {
+        particles = [];
+        for (var i = 0; i < count; i++) {
+          particles.push({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            vx: (Math.random() - 0.5) * 0.35,
+            vy: (Math.random() - 0.5) * 0.35,
+            r: Math.random() * 1.8 + 0.6,
+            c: Math.random() > 0.65 ? '#FFB871' : '#4CE0D2'
+          });
+        }
+      }
+
+      function draw() {
+        ctx.fillStyle = '#080B12';
+        ctx.fillRect(0, 0, w, h);
+        for (var i = 0; i < particles.length; i++) {
+          var p = particles[i];
+          if (!reduced) {
+            p.x += p.vx; p.y += p.vy;
+            if (p.x < 0 || p.x > w) p.vx *= -1;
+            if (p.y < 0 || p.y > h) p.vy *= -1;
+          }
+          for (var j = i + 1; j < particles.length; j++) {
+            var q = particles[j];
+            var dx = p.x - q.x, dy = p.y - q.y;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 140) {
+              ctx.strokeStyle = 'rgba(76,224,210,' + (0.14 * (1 - dist / 140)) + ')';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(q.x, q.y);
+              ctx.stroke();
+            }
+          }
+          ctx.fillStyle = p.c;
+          ctx.globalAlpha = 0.75;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        if (!reduced) animId = requestAnimationFrame(draw);
+      }
+
+      resize();
+      seed();
+      draw();
+      window.addEventListener('resize', function () { resize(); seed(); });
+    })();
+
+    /* Hero video — local file (pexels hotlinks are blocked) */
+    var heroVideo = document.querySelector('.hero-video');
+    if (heroVideo && !reduced) {
+      heroVideo.play().catch(function () {});
+      heroVideo.addEventListener('loadeddata', function () { heroVideo.play().catch(function () {}); });
+      heroVideo.addEventListener('error', function () { heroVideo.style.display = 'none'; });
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && heroVideo.style.display !== 'none') heroVideo.play().catch(function () {});
+      });
+    } else if (heroVideo) {
+      heroVideo.style.display = 'none';
+    }
 
     /* Marquee */
     var tags = ['Next.js','React','Claude API','OpenAI API','Stripe','WhatsApp Business API','Odoo ERP','PostgreSQL','Vercel','Tailwind CSS','TypeScript'];
