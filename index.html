@@ -104,7 +104,22 @@
 
     /* Hero */
     .hero { position: relative; min-height: 100vh; min-height: 100dvh; padding-top: 4rem; overflow: hidden; }
-    .hero-bg { position: absolute; inset: 0; z-index: 0; background: var(--ink); }
+    .hero-bg { position: absolute; inset: 0; z-index: 0; background: #04060a; overflow: hidden; }
+    .hero-bg::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(76,224,210,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(76,224,210,0.04) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,0.9), rgba(0,0,0,0.2) 60%, rgba(0,0,0,0.85));
+      -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.9), rgba(0,0,0,0.2) 60%, rgba(0,0,0,0.85));
+      animation: grid-drift 24s linear infinite;
+    }
+    @keyframes grid-drift { to { background-position: 48px 48px; } }
     .hero-canvas {
       position: absolute;
       inset: 0;
@@ -112,15 +127,13 @@
       height: 100%;
       z-index: 0;
     }
-    .hero-video {
+    .hero-scanlines {
       position: absolute;
       inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
+      z-index: 3;
       pointer-events: none;
-      z-index: 1;
-      opacity: 0.55;
+      opacity: 0.06;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(76,224,210,0.5) 2px, rgba(76,224,210,0.5) 3px);
     }
     .video-wrap.cyan::after {
       content: '';
@@ -258,7 +271,7 @@
       [data-reveal] { opacity: 1; transform: none; transition: none; }
       .typing span { animation: none; }
       .float-pulse { animation: none; }
-      .hero-video { display: none; }
+      .hero-bg::before { animation: none; }
       .hero-canvas { display: block; }
     }
   </style>
@@ -281,16 +294,7 @@
     <section class="hero" id="hero">
       <div class="hero-bg video-wrap cyan" aria-hidden="true">
         <canvas class="hero-canvas" id="hero-canvas"></canvas>
-        <video
-          class="hero-video"
-          autoplay
-          muted
-          loop
-          playsinline
-          preload="auto"
-        >
-          <source src="assets/hero-bg.mp4" type="video/mp4">
-        </video>
+        <div class="hero-scanlines"></div>
       </div>
       <div class="container hero-inner">
         <div data-reveal>
@@ -475,50 +479,109 @@
     'use strict';
     var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    /* Hero canvas — animated network (always runs; video layers on top when available) */
+    /* Hero — tech canvas: code rain + neural grid + data nodes */
     (function initHeroCanvas() {
       var canvas = document.getElementById('hero-canvas');
       if (!canvas) return;
       var ctx = canvas.getContext('2d');
-      var particles = [];
-      var count = 48;
-      var w, h, animId;
+      var w, h, dpr;
+      var cols = [], nodes = [], packets = [];
+      var CHARS = '01{}[]<>/=;AIapiCSSfnconstletvar0x#npmgitSQLUX<>→λΣ';
+      var COLS = 0;
 
       function resize() {
-        w = canvas.width = canvas.offsetWidth * Math.min(window.devicePixelRatio || 1, 2);
-        h = canvas.height = canvas.offsetHeight * Math.min(window.devicePixelRatio || 1, 2);
-      }
-
-      function seed() {
-        particles = [];
-        for (var i = 0; i < count; i++) {
-          particles.push({
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = canvas.width = Math.floor(canvas.offsetWidth * dpr);
+        h = canvas.height = Math.floor(canvas.offsetHeight * dpr);
+        COLS = Math.max(12, Math.floor(w / (14 * dpr)));
+        cols = [];
+        for (var i = 0; i < COLS; i++) {
+          cols.push({
+            x: (i + 0.5) * (w / COLS),
+            y: Math.random() * h,
+            speed: (Math.random() * 1.2 + 0.6) * dpr,
+            size: (Math.random() * 6 + 10) * dpr,
+            chars: [],
+            len: Math.floor(Math.random() * 14) + 8,
+            cyan: Math.random() > 0.25
+          });
+        }
+        nodes = [];
+        var nCount = Math.min(36, Math.floor((w * h) / (18000 * dpr * dpr)));
+        for (var j = 0; j < nCount; j++) {
+          nodes.push({
             x: Math.random() * w,
             y: Math.random() * h,
-            vx: (Math.random() - 0.5) * 0.35,
-            vy: (Math.random() - 0.5) * 0.35,
-            r: Math.random() * 1.8 + 0.6,
-            c: Math.random() > 0.65 ? '#FFB871' : '#4CE0D2'
+            vx: (Math.random() - 0.5) * 0.25 * dpr,
+            vy: (Math.random() - 0.5) * 0.25 * dpr,
+            r: (Math.random() * 1.5 + 1) * dpr,
+            amber: Math.random() > 0.7
           });
         }
       }
 
-      function draw() {
-        ctx.fillStyle = '#080B12';
-        ctx.fillRect(0, 0, w, h);
-        for (var i = 0; i < particles.length; i++) {
-          var p = particles[i];
-          if (!reduced) {
-            p.x += p.vx; p.y += p.vy;
-            if (p.x < 0 || p.x > w) p.vx *= -1;
-            if (p.y < 0 || p.y > h) p.vy *= -1;
+      function randChar() {
+        return CHARS.charAt(Math.floor(Math.random() * CHARS.length));
+      }
+
+      function drawGrid() {
+        var horizon = h * 0.62;
+        ctx.strokeStyle = 'rgba(76,224,210,0.07)';
+        ctx.lineWidth = 1;
+        for (var i = 0; i < 10; i++) {
+          var y = horizon + (i * i * 5.5 * dpr);
+          if (y > h) break;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+        for (var v = -8; v <= 8; v++) {
+          ctx.beginPath();
+          ctx.moveTo(w * 0.5 + v * 40 * dpr, horizon);
+          ctx.lineTo(w * 0.5 + v * 140 * dpr, h);
+          ctx.stroke();
+        }
+      }
+
+      function drawRain() {
+        ctx.font = (11 * dpr) + 'px ' + getComputedStyle(document.body).fontFamily;
+        ctx.textAlign = 'center';
+        for (var i = 0; i < cols.length; i++) {
+          var c = cols[i];
+          if (!reduced) c.y += c.speed;
+          if (c.y > h + c.len * 14 * dpr) {
+            c.y = -c.len * 14 * dpr;
+            c.speed = (Math.random() * 1.2 + 0.6) * dpr;
           }
-          for (var j = i + 1; j < particles.length; j++) {
-            var q = particles[j];
-            var dx = p.x - q.x, dy = p.y - q.y;
-            var dist = Math.sqrt(dx * dx + dy * dy);
-            if (dist < 140) {
-              ctx.strokeStyle = 'rgba(76,224,210,' + (0.14 * (1 - dist / 140)) + ')';
+          if (c.chars.length < c.len) {
+            while (c.chars.length < c.len) c.chars.push(randChar());
+          }
+          for (var t = 0; t < c.chars.length; t++) {
+            var yy = c.y - t * 14 * dpr;
+            if (yy < -20 || yy > h + 20) continue;
+            var alpha = Math.max(0, 1 - t / c.len);
+            ctx.fillStyle = c.cyan
+              ? 'rgba(76,224,210,' + (alpha * 0.55) + ')'
+              : 'rgba(255,184,113,' + (alpha * 0.35) + ')';
+            if (t === 0) ctx.fillStyle = c.cyan ? 'rgba(76,224,210,0.95)' : 'rgba(255,184,113,0.85)';
+            ctx.fillText(c.chars[t], c.x, yy);
+          }
+          if (!reduced && Math.random() < 0.08) c.chars[0] = randChar();
+        }
+      }
+
+      function drawNetwork() {
+        for (var i = 0; i < nodes.length; i++) {
+          var p = nodes[i];
+          if (!reduced) { p.x += p.vx; p.y += p.vy; }
+          if (p.x < 0 || p.x > w) p.vx *= -1;
+          if (p.y < 0 || p.y > h) p.vy *= -1;
+          for (var j = i + 1; j < nodes.length; j++) {
+            var q = nodes[j];
+            var dx = p.x - q.x, dy = p.y - q.y, dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 120 * dpr) {
+              ctx.strokeStyle = 'rgba(76,224,210,' + (0.18 * (1 - dist / (120 * dpr))) + ')';
               ctx.lineWidth = 1;
               ctx.beginPath();
               ctx.moveTo(p.x, p.y);
@@ -526,34 +589,50 @@
               ctx.stroke();
             }
           }
-          ctx.fillStyle = p.c;
-          ctx.globalAlpha = 0.75;
+          ctx.fillStyle = p.amber ? 'rgba(255,184,113,0.9)' : 'rgba(76,224,210,0.85)';
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
           ctx.fill();
-          ctx.globalAlpha = 1;
         }
-        if (!reduced) animId = requestAnimationFrame(draw);
+      }
+
+      function drawPackets() {
+        if (!reduced && Math.random() < 0.04 && nodes.length > 1) {
+          var a = nodes[Math.floor(Math.random() * nodes.length)];
+          var b = nodes[Math.floor(Math.random() * nodes.length)];
+          packets.push({ x: a.x, y: a.y, tx: b.x, ty: b.y, t: 0 });
+        }
+        packets = packets.filter(function (pk) {
+          pk.t += 0.02;
+          var x = pk.x + (pk.tx - pk.x) * pk.t;
+          var y = pk.y + (pk.ty - pk.y) * pk.t;
+          ctx.fillStyle = 'rgba(255,184,113,0.9)';
+          ctx.beginPath();
+          ctx.arc(x, y, 2 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+          return pk.t < 1;
+        });
+      }
+
+      function draw() {
+        ctx.fillStyle = '#080B12';
+        ctx.fillRect(0, 0, w, h);
+        var g = ctx.createRadialGradient(w * 0.5, h * 0.35, 0, w * 0.5, h * 0.35, w * 0.7);
+        g.addColorStop(0, 'rgba(76,224,210,0.08)');
+        g.addColorStop(1, 'rgba(8,11,18,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+        drawGrid();
+        drawRain();
+        drawNetwork();
+        drawPackets();
+        if (!reduced) requestAnimationFrame(draw);
       }
 
       resize();
-      seed();
       draw();
-      window.addEventListener('resize', function () { resize(); seed(); });
+      window.addEventListener('resize', resize);
     })();
-
-    /* Hero video — local file (pexels hotlinks are blocked) */
-    var heroVideo = document.querySelector('.hero-video');
-    if (heroVideo && !reduced) {
-      heroVideo.play().catch(function () {});
-      heroVideo.addEventListener('loadeddata', function () { heroVideo.play().catch(function () {}); });
-      heroVideo.addEventListener('error', function () { heroVideo.style.display = 'none'; });
-      document.addEventListener('visibilitychange', function () {
-        if (!document.hidden && heroVideo.style.display !== 'none') heroVideo.play().catch(function () {});
-      });
-    } else if (heroVideo) {
-      heroVideo.style.display = 'none';
-    }
 
     /* Marquee */
     var tags = ['Next.js','React','Claude API','OpenAI API','Stripe','WhatsApp Business API','Odoo ERP','PostgreSQL','Vercel','Tailwind CSS','TypeScript'];
